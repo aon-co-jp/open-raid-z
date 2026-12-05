@@ -2,6 +2,12 @@
 
 Version / 版: `v0.1.0` (2026-07-24) - https://github.com/aon-co-jp/open-raid-z/releases/tag/v0.1.0
 
+## Windows
+
+| File | Size | SHA-256 |
+|---|---|---|
+| [open-raid-z-windows-x86_64-setup.exe](https://github.com/aon-co-jp/open-raid-z/releases/download/v0.1.0/open-raid-z-windows-x86_64-setup.exe) | 2.2 MB | 979a102b1a79dabf5b1f400fc5347de963109289ea8effc0a1782702155b1c55 |
+
 ## Linux
 
 | File | Size | SHA-256 |
