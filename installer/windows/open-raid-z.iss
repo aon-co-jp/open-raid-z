@@ -81,4 +81,5 @@ begin
 end;
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+; keep user data and settings: remove the folder only when it is empty
+Type: dirifempty; Name: "{app}"
