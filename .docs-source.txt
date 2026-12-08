@@ -1,3 +1,3 @@
 source: aon-co-jp/open-raid-z
-commit: fc00199c15e9f8f5ea78a92a25b3e694a67c75b6
-updated: 2026-12-05T05:08:13Z
+commit: d870bab44d0b83a02ca4e0747de068e0e216c9ff
+updated: 2026-12-08T08:42:47Z
