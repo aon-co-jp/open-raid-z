@@ -20,5 +20,5 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "si
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
-# orzctl statusのJSON出力(Rust-JSON経由)を解析するための共通JSON層。
-rust-json = { path = "../../RS-JSON" }
+# orzctl statusのJSON出力(RJSON経由)を解析するための共通JSON層。
+rjson = { path = "../../RJSON" }

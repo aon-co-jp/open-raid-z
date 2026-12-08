@@ -279,7 +279,7 @@ fn run_create(args: Args) -> Result<(), String> {
     Ok(())
 }
 
-/// `orzctl status`のJSON出力形状(Rust-JSON経由でシリアライズする、
+/// `orzctl status`のJSON出力形状(RJSON経由でシリアライズする、
 /// `serde::Serialize`導出のみでフィールド全体を素直に表現する)。
 #[cfg(feature = "json_status")]
 #[derive(serde::Serialize)]
@@ -305,8 +305,8 @@ struct PoolStatus {
 /// メタデータを読むだけで、実際にファイルシステムとしてマウントする
 /// 訳ではないため。Web管理UI等、他ツールからの機械可読な問い合わせ向け
 /// (2026-07-30追記、ユーザー指示によるWeb管理UI構築の前段)。JSON構築は
-/// `rust-json::to_string_strict`(エコシステム共通のJSON層、`aruaru-db`
-/// 等と同じ`RS-JSON`)へ委譲し、手書きの文字列組み立て・手動エスケープは
+/// `rjson::to_string_strict`(エコシステム共通のJSON層、`aruaru-db`
+/// 等と同じ`RJSON`)へ委譲し、手書きの文字列組み立て・手動エスケープは
 /// 行わない。
 #[cfg(feature = "json_status")]
 fn run_status(args: Args) -> Result<(), String> {
@@ -333,7 +333,7 @@ fn run_status(args: Args) -> Result<(), String> {
         free_stripes: usage.free_stripes,
         datasets,
     };
-    let json = rust_json::to_string_strict(&status).map_err(|e| format!("JSON組み立てに失敗しました: {e}"))?;
+    let json = rjson::to_string_strict(&status).map_err(|e| format!("JSON組み立てに失敗しました: {e}"))?;
     println!("{json}");
     Ok(())
 }

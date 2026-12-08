@@ -7,7 +7,7 @@
 //!
 //! **アーキテクチャ**: `orzctl`(`open_raid_z_core`のCLIバイナリ、
 //! 2026-07-30に`status`サブコマンドを新設済み)をサブプロセスとして呼び出し、
-//! JSON出力(Rust-JSON経由)をそのままブラウザへ中継する。プールの
+//! JSON出力(RJSON経由)をそのままブラウザへ中継する。プールの
 //! 作成(`orzctl create`)は管理者トークン(`OPEN_RAID_Z_ADMIN_TOKEN`環境
 //! 変数)必須。`orzctl mount`はフォアグラウンドでFUSE/WinFspループを
 //! ブロックする一発コマンドのため、Webリクエストとして呼び出すと
@@ -204,7 +204,7 @@ struct StatusRequest {}
 async fn pool_status(_body: StatusRequest, ctx: Ctx) -> ApiResult<serde_json::Value> {
     let config = ctx.state::<Arc<Config>>()?.clone();
     match run_orzctl(&config, "status", &[]).await {
-        Ok((true, stdout, _)) => match rust_json::light::parse_light(&stdout) {
+        Ok((true, stdout, _)) => match rjson::light::parse_light(&stdout) {
             Ok(_) => serde_json::from_str(&stdout).map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("orzctl status returned invalid JSON: {e}"))),
             Err(e) => Err(ApiError::new(StatusCode::BAD_GATEWAY, format!("orzctl status returned invalid JSON: {e:?}"))),
         },
