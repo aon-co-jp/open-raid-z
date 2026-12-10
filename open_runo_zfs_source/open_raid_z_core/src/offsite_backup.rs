@@ -16,8 +16,8 @@
 //!   環境変数経由で受け取るだけ(DuckDNS連携等、既存のエコシステム方針
 //!   と同じ)。
 //! - [`SftpBackupTarget`]: 汎用SFTP(レンタルサーバー/VPSのバックアップ
-//!   フォルダ向け)。`open-web-server`が組み込みSFTPサーバーとして
-//!   採用済みの`russh`/`russh-sftp`のクライアント版を流用する。
+//!   フォルダ向け)。外部依存なしの自前SSHクライアント`rstd-ssh`
+//!   (aon-co-jp/RStd)を使う(2026-12-10に russh/russh-sftp から置き換え)。
 //!
 //! 秘密情報(SMTPパスワード・OAuth2トークン・SFTP認証情報)は、
 //! 設定ファイル(TOML)には**環境変数名だけ**を書き、実際の値は
@@ -479,34 +479,23 @@ pub struct SftpBackupTarget {
     config: SftpBackupTargetConfig,
 }
 
-struct SftpPasswordAuthHandler {
+struct SftpHostKeyHandler {
     /// known_hostsファイル内でのホスト識別キー(`"host:port"`)。
     host_key: String,
     known_hosts_path: Option<std::path::PathBuf>,
 }
 
-impl russh::client::Handler for SftpPasswordAuthHandler {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        server_key: &russh::keys::PublicKeyOrCertificate,
-    ) -> Result<bool, Self::Error> {
+impl rstd_ssh::client::Handler for SftpHostKeyHandler {
+    fn check_server_key(&mut self, server_public_key: &rstd_ssh::PublicKey) -> rstd_ssh::Result<bool> {
         let Some(path) = &self.known_hosts_path else {
             // known_hosts_path未設定なら検証しない(既存動作、後方互換)。
-            // russh 0.65では既定が「拒否」に変わったため、明示的に許可する。
+            // 新しく設定する場合は known_hosts_path を必ず指定すること。
+            tracing::warn!(host = %self.host_key, "known_hosts_pathが未設定のため、SFTPホスト鍵を検証せずに接続します");
             return Ok(true);
         };
-        // known_hostsは通常の公開鍵のみ記録するため、証明書によるホスト認証は
-        // 照合できない。安全側(接続拒否)に倒す。
-        let russh::keys::PublicKeyOrCertificate::PublicKey { key: server_public_key, .. } = server_key else {
-            tracing::error!(host = %self.host_key, "SFTPホストが証明書で認証しました。known_hostsでは照合できないため接続を拒否します");
-            return Ok(false);
-        };
-        let Ok(encoded) = server_public_key.to_openssh() else {
-            tracing::warn!(host = %self.host_key, "SFTPホスト鍵のOpenSSH形式へのエンコードに失敗したため、検証をスキップします");
-            return Ok(true);
-        };
+        // rstd-sshの`to_openssh`は russh 時代と同じ"ssh-ed25519 AAAA…"形式
+        // (コメントなし)なので、既存のknown_hostsファイルはそのまま使える。
+        let encoded = server_public_key.to_openssh();
         match known_hosts::lookup(path, &self.host_key) {
             Some(known) if known == encoded => Ok(true),
             Some(_mismatched) => {
@@ -561,19 +550,11 @@ impl SftpBackupTarget {
         Self { config }
     }
 
-    /// SFTP呼び出しは非同期(tokio/russh前提)だが、他の退避先と
-    /// APIの一貫性を保つため、専用の使い捨てtokioランタイム上で
-    /// 同期関数として実行する。
-    fn run_sync<F, T>(&self, fut: F) -> BridgeResult<T>
-    where
-        F: std::future::Future<Output = BridgeResult<T>>,
-    {
-        let rt = tokio::runtime::Runtime::new()
-            .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP用tokioランタイム起動失敗: {e}")))?;
-        rt.block_on(fut)
-    }
-
-    async fn connect_session(&self) -> BridgeResult<russh_sftp::client::SftpSession> {
+    /// 接続・パスワード認証・SFTPサブシステム開始を行い、`f`を実行してから
+    /// 切断する。rstd-ssh(依存は自前のrstd-cryptoのみ、同期API)を使うので
+    /// tokioランタイムは不要。鍵交換はmlkem768x25519-sha256(ポスト量子)を
+    /// 優先し、相手が未対応ならcurve25519-sha256になる。
+    fn with_sftp<T>(&self, f: impl FnOnce(&mut rstd_ssh::sftp::SftpSession<'_>) -> BridgeResult<T>) -> BridgeResult<T> {
         let password = match &self.config.password_env {
             Some(var) => read_secret_env(var)?,
             None => {
@@ -582,37 +563,31 @@ impl SftpBackupTarget {
                 ))
             }
         };
-
-        let config = russh::client::Config::default();
-        let handler = SftpPasswordAuthHandler {
+        let handler = SftpHostKeyHandler {
             host_key: format!("{}:{}", self.config.host, self.config.port),
             known_hosts_path: self.config.known_hosts_path.clone(),
         };
-        let mut session =
-            russh::client::connect(std::sync::Arc::new(config), (self.config.host.as_str(), self.config.port), handler)
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SSH接続失敗: {e}")))?;
-
+        let config = std::sync::Arc::new(rstd_ssh::client::Config::default());
+        let mut session = rstd_ssh::client::connect(config, (self.config.host.as_str(), self.config.port), handler)
+            .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SSH接続失敗: {e}")))?;
         let authenticated = session
             .authenticate_password(&self.config.username, &password)
-            .await
             .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SSHパスワード認証失敗: {e}")))?;
-        if !authenticated.success() {
+        if !authenticated {
             return Err(BridgeError::OffsiteBackupFailed("SSHパスワード認証を拒否されました".to_string()));
         }
-
-        let channel = session
-            .channel_open_session()
-            .await
-            .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SSHチャンネル開設失敗: {e}")))?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTPサブシステム要求失敗: {e}")))?;
-
-        russh_sftp::client::SftpSession::new(channel.into_stream())
-            .await
-            .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTPセッション確立失敗: {e}")))
+        let result = {
+            let channel = session
+                .channel_open_session()
+                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SSHチャンネル開設失敗: {e}")))?;
+            let mut sftp = rstd_ssh::sftp::SftpSession::new(channel)
+                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTPセッション確立失敗: {e}")))?;
+            let r = f(&mut sftp);
+            let _ = sftp.close();
+            r
+        };
+        let _ = session.disconnect(11, "bye", "");
+        result
     }
 
     fn remote_path(&self, label: &str) -> String {
@@ -626,13 +601,12 @@ impl OffsiteBackupTarget for SftpBackupTarget {
     }
 
     fn ensure_ready(&self) -> BridgeResult<()> {
-        self.run_sync(async move {
-            let sftp = self.connect_session().await?;
+        self.with_sftp(|sftp| {
             // 既に存在すればOk(既存ディレクトリ)、無ければ作成する
             // (初回セットアップ時の「バックアップフォルダ作成」動作)。
-            match sftp.create_dir(&self.config.remote_backup_dir).await {
+            match sftp.create_dir(&self.config.remote_backup_dir) {
                 Ok(()) => Ok(()),
-                Err(_) => match sftp.metadata(&self.config.remote_backup_dir).await {
+                Err(_) => match sftp.metadata(&self.config.remote_backup_dir) {
                     Ok(_) => Ok(()),
                     Err(e) => {
                         Err(BridgeError::OffsiteBackupFailed(format!("SFTPバックアップフォルダ作成/確認失敗: {e}")))
@@ -643,13 +617,8 @@ impl OffsiteBackupTarget for SftpBackupTarget {
     }
 
     fn upload_segment(&self, label: &str, data: &[u8]) -> BridgeResult<()> {
-        let data = data.to_vec();
         let path = self.remote_path(label);
-        self.run_sync(async move {
-            use russh_sftp::protocol::OpenFlags;
-            use tokio::io::AsyncWriteExt as _;
-
-            let sftp = self.connect_session().await?;
+        self.with_sftp(|sftp| {
             // ラベルに`site/相対パス`のようなサブフォルダーが含まれる場合、実SFTPサーバー
             // (open-web-serverの組み込みSFTP等)は親フォルダーを自動では作らないため、
             // 先頭から順に`mkdir -p`相当で作る(既に在る場合の失敗は無視する)。
@@ -667,60 +636,31 @@ impl OffsiteBackupTarget for SftpBackupTarget {
                         acc.push('/');
                     }
                     acc.push_str(part);
-                    let _ = sftp.create_dir(acc.clone()).await;
+                    let _ = sftp.create_dir(&acc);
                 }
             }
-            // `SftpSession::write()`(の便利ラッパー)は内部で
-            // `AsyncWriteExt::write_all`のみ呼び、書き込み確認応答(ack)の
-            // 完了待ち・SSH_FXP_CLOSE送信を行わずに戻ってしまうため、
-            // このメソッド呼び出しが返った時点でリモート側へ確実に反映されている
-            // 保証が無い(直後の再オープン読み取りで空データが返ることがある、
-            // 実際にテストで再現した既知の問題)。そのため明示的に
-            // open→write_all→shutdown(flush+SSH_FXP_CLOSEの完了待ち)の順で
-            // 呼び出し、書き込みが確実に完了・クローズされてから戻るようにする。
-            let mut file = sftp
-                .open_with_flags(path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE)
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP書き込み用オープン失敗: {e}")))?;
-            file.write_all(&data)
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP書き込み失敗: {e}")))?;
-            file.shutdown()
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTPファイルクローズ失敗: {e}")))?;
-            Ok(())
+            // rstd-sshの`write`は open(CREATE|TRUNCATE|WRITE)→全書き込みの応答待ち→
+            // CLOSEの応答待ちまで済ませてから戻るので、戻った時点でリモートへ反映済み。
+            sftp.write(&path, data).map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP書き込み失敗: {e}")))
         })
     }
 
     fn list_segments(&self) -> BridgeResult<Vec<String>> {
-        self.run_sync(async move {
-            let sftp = self.connect_session().await?;
+        self.with_sftp(|sftp| {
             let entries = sftp
                 .read_dir(&self.config.remote_backup_dir)
-                .await
                 .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTPディレクトリ一覧取得失敗: {e}")))?;
-            Ok(entries.map(|e| e.file_name()).collect())
+            Ok(entries.into_iter().map(|e| e.file_name).filter(|n| n != "." && n != "..").collect())
         })
     }
 
     fn download_segment(&self, label: &str) -> BridgeResult<Vec<u8>> {
-        let label = label.to_string();
-        self.run_sync(async move {
-            let sftp = self.connect_session().await?;
-            sftp.read(self.remote_path(&label))
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP読み取り失敗: {e}")))
-        })
+        let path = self.remote_path(label);
+        self.with_sftp(|sftp| sftp.read(&path).map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP読み取り失敗: {e}"))))
     }
 
     fn delete_segment(&self, label: &str) -> BridgeResult<()> {
-        let label = label.to_string();
-        self.run_sync(async move {
-            let sftp = self.connect_session().await?;
-            sftp.remove_file(self.remote_path(&label))
-                .await
-                .map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP削除失敗: {e}")))?;
-            Ok(())
-        })
+        let path = self.remote_path(label);
+        self.with_sftp(|sftp| sftp.remove_file(&path).map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP削除失敗: {e}"))))
     }
 }

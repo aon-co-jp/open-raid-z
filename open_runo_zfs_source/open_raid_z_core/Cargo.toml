@@ -56,17 +56,11 @@ toml = { version = "1", optional = true }
 # tokioを新たに要さない(SMTP/設定と同じ同期APIに揃えるため採用)。
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls", "json"] }
 # 汎用SFTP(レンタルサーバー/VPSのバックアップフォルダ向け)。
-# open-web-server が組み込みSFTPサーバーとして採用済みの
-# russh/russh-sftp のクライアント版を流用する(エコシステム内の
-# 既存実績クレートを踏襲、`russh-sftp client rust`で日英検索し確認)。
-russh = { version = "0.65", optional = true, default-features = false, features = ["ring", "rsa"] }
-russh-sftp = { version = "4", optional = true }
-# russh(SSH)クライアントは非同期(tokio前提)。SMTP/HTTPは同期APIの
-# ままにしつつ、SFTP呼び出し部分だけ内部で使い捨てのtokioランタイムを
-# 起動して同期関数として外へ見せる(呼び出し側APIの一貫性のため)。
-tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "io-util", "time", "fs"] }
+# 2026-12-10: russh/russh-sftp(+tokio)から、外部依存なしの自前SSHクライアント
+# rstd-ssh(aon-co-jp/RStd、同期API、ポスト量子鍵交換 mlkem768x25519-sha256 対応)
+# へ置き換えた。russh の脆弱性通知とメジャー更新に振り回されないため。
+rstd-ssh = { git = "https://github.com/aon-co-jp/RStd", optional = true }
 serde_json = { version = "1", optional = true }
-async-trait = { version = "0.1", optional = true }
 # 一時退避先へ送るジャーナルセグメントのCPU圧縮(既定バックエンド、
 # `src/accel.rs`参照)。純Rust実装(miniz_oxideバックエンド)でネイティブ
 # ライブラリを要さない。
@@ -177,7 +171,7 @@ foreign_fs = ["dep:fatfs", "dep:fscommon", "dep:hadris-fat", "dep:ext4-view"]
 # 切断耐性(電源断/USB/SATA/LAN/WiFi切断からの回避策)+ 一時退避先
 # (Email/Googleドライブ/SFTP)。詳細は`src/journal.rs`・
 # `src/offsite_backup.rs`・`src/disaster_recovery.rs`参照。
-offsite_backup = ["dep:lettre", "dep:toml", "dep:ureq", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:serde_json", "dep:async-trait", "dep:flate2"]
+offsite_backup = ["dep:lettre", "dep:toml", "dep:ureq", "dep:rstd-ssh", "dep:serde_json", "dep:flate2"]
 
 [lib]
 name = "open_raid_z_core"
@@ -217,6 +211,12 @@ required-features = ["offsite_backup"]
 
 [dev-dependencies]
 tempfile = "3"
+# 試験専用: SFTP結合試験のインプロセス偽サーバー(russh の server 側)。
+# 本体(ライブラリ)は russh に依存しない。独立した実装同士で通るかの確認も兼ねる。
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+russh-sftp = "4"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "fs", "sync", "macros"] }
+async-trait = "0.1"
 wiremock = "0.6"
 rand = "0.10"
 anyhow = "1"
