@@ -2600,3 +2600,7 @@ Apache+Tomcat的な連携が動く。
 ## 2026-12-12 管理APIの版を削除 / Versionless admin API
 **日本語**: `POST /open_raid_z.admin.v1.Admin/Status`・`/CreatePool` を `POST /open_raid_z.Admin/Status`・`/CreatePool` に統合し、`.v1` は猶予なしで削除(画面の呼び出しも同時に変更)。WSL で試験1件成功、実サーバーで新経路は到達(orzctl を偽の実行ファイルにして 502)、旧経路は 404 を実測。**未了**: 本番(VPS の open-raid-z は未コミット変更あり)への入れ替え。
 **English**: `POST /open_raid_z.admin.v1.Admin/Status` and `/CreatePool` are now `POST /open_raid_z.Admin/Status` and `/CreatePool`; `.v1` is removed at once (the page's calls changed together). One WSL test passes; on a real server the new route is reached (502 with a fake orzctl) and the old one returns 404. **Open**: production swap (the VPS open-raid-z clone has uncommitted changes).
+
+## 2026-12-12 open-raid-z 管理API: 本番入れ替え完了 / production swap done
+**日本語**: `e39b53c` を WSL `Ubuntu-24.04`+`check-glibc.sh`(OK)でビルドし、VPS の `open-raid-z-web` をバックアップ(`web/target/release/open-raid-z-web.before-v1del-20261212`)付きで入れ替え。実測: 公開URL経由で新 `open_raid_z.Admin/Status` 200・旧 `.admin.v1.` 404・画面 200・エラーログ0。注意: 確認中に systemd の設定表示で管理トークンが画面に出たため、所有者はトークンの再発行を推奨。
+**English**: Built `e39b53c` in WSL `Ubuntu-24.04` with `check-glibc.sh` (OK) and swapped `open-raid-z-web` on the VPS with a backup (`web/target/release/open-raid-z-web.before-v1del-20261212`). Measured through the public URL: new `open_raid_z.Admin/Status` 200, old `.admin.v1.` 404, page 200, no error logs. Note: the admin token was shown on screen while printing the systemd unit; the owner should rotate it.
