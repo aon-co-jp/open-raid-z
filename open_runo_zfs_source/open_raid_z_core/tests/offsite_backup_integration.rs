@@ -248,7 +248,7 @@ mod fake_sftp_server {
     //! (パスワード認証は常に受理、ファイルはテスト用の実tempdirへ
     //! 実際に読み書きする——ネットワーク経由の本物のSFTPプロトコル
     //! ラウンドトリップを検証するため)。
-    use russh::keys::{Algorithm, PrivateKey};
+    use russh::keys::PrivateKey;
     use russh::server::{Auth, ChannelOpenHandle, Msg, Server as _, Session};
     use russh::{Channel, ChannelId};
     use russh_sftp::protocol::{Attrs, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version};
@@ -462,7 +462,8 @@ mod fake_sftp_server {
 
     pub async fn spawn(root: PathBuf) -> u16 {
         let config = russh::server::Config {
-            keys: vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()],
+            // rand は rstd-rand(rand_core の CryptoRng を実装しない)なので、鍵は rstd-ssh で作って読み込む。
+            keys: vec![PrivateKey::from_openssh(rstd_ssh::PrivateKey::generate_ed25519().to_openssh("fake-sftp-host").unwrap()).unwrap()],
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
