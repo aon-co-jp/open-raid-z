@@ -466,8 +466,9 @@ pub struct SftpBackupTargetConfig {
     /// TOFU(Trust On First Use)方式のホスト鍵検証に使うknown_hostsファイル
     /// (OpenSSHの`~/.ssh/known_hosts`と同様の役割、独自の簡易フォーマット
     /// `"host:port <openssh形式の公開鍵>"`を1行ずつ記録する)。
-    /// 未設定(`None`)の場合は検証を行わない(2026-07時点の既存動作、
-    /// 後方互換のためデフォルトは無効)。設定した場合、(1)
+    /// 未設定(`None`)の場合は、環境変数`OPEN_RAID_Z_SFTP_KNOWN_HOSTS`、
+    /// それも無ければ`./sftp_known_hosts`を使う(2026-12-11 変更。以前は
+    /// 未設定だと検証せずに全部受け入れていた)。(1)
     /// 初回接続時はホスト鍵を無条件で信頼してこのファイルへ記録し、
     /// (2) 2回目以降の接続では記録済みの鍵と一致するかを検証し、
     /// 不一致なら接続を拒否する(中間者攻撃・DNSスプーフィング対策)。
@@ -482,17 +483,17 @@ pub struct SftpBackupTarget {
 struct SftpHostKeyHandler {
     /// known_hostsファイル内でのホスト識別キー(`"host:port"`)。
     host_key: String,
-    known_hosts_path: Option<std::path::PathBuf>,
+    known_hosts_path: std::path::PathBuf,
+}
+
+/// 設定が無いときのknown_hostsの場所。
+fn default_known_hosts_path() -> std::path::PathBuf {
+    std::env::var_os("OPEN_RAID_Z_SFTP_KNOWN_HOSTS").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("./sftp_known_hosts"))
 }
 
 impl rstd_ssh::client::Handler for SftpHostKeyHandler {
     fn check_server_key(&mut self, server_public_key: &rstd_ssh::PublicKey) -> rstd_ssh::Result<bool> {
-        let Some(path) = &self.known_hosts_path else {
-            // known_hosts_path未設定なら検証しない(既存動作、後方互換)。
-            // 新しく設定する場合は known_hosts_path を必ず指定すること。
-            tracing::warn!(host = %self.host_key, "known_hosts_pathが未設定のため、SFTPホスト鍵を検証せずに接続します");
-            return Ok(true);
-        };
+        let path = &self.known_hosts_path;
         // rstd-sshの`to_openssh`は russh 時代と同じ"ssh-ed25519 AAAA…"形式
         // (コメントなし)なので、既存のknown_hostsファイルはそのまま使える。
         let encoded = server_public_key.to_openssh();
@@ -507,11 +508,13 @@ impl rstd_ssh::client::Handler for SftpHostKeyHandler {
                 Ok(false)
             }
             None => {
+                // 記録できないまま受け入れると、毎回が「初回」になり検証が
+                // 働かないので、記録に失敗したら接続を拒否する。
                 if let Err(e) = known_hosts::append(path, &self.host_key, &encoded) {
-                    tracing::warn!(host = %self.host_key, error = %e, "known_hostsへの新規ホスト鍵の記録に失敗しました(今回の接続は許可しますが、次回以降のなりすまし検知はできません)");
-                } else {
-                    tracing::info!(host = %self.host_key, "初回接続のためSFTPホスト鍵を信頼し、known_hostsへ記録しました(TOFU)");
+                    tracing::error!(host = %self.host_key, error = %e, path = ?path, "known_hostsへ新規ホスト鍵を記録できないため、接続を拒否します");
+                    return Ok(false);
                 }
+                tracing::info!(host = %self.host_key, path = ?path, "初回接続のためSFTPホスト鍵を信頼し、known_hostsへ記録しました(TOFU)");
                 Ok(true)
             }
         }
@@ -565,7 +568,7 @@ impl SftpBackupTarget {
         };
         let handler = SftpHostKeyHandler {
             host_key: format!("{}:{}", self.config.host, self.config.port),
-            known_hosts_path: self.config.known_hosts_path.clone(),
+            known_hosts_path: self.config.known_hosts_path.clone().unwrap_or_else(default_known_hosts_path),
         };
         let config = std::sync::Arc::new(rstd_ssh::client::Config::default());
         let mut session = rstd_ssh::client::connect(config, (self.config.host.as_str(), self.config.port), handler)
@@ -662,5 +665,47 @@ impl OffsiteBackupTarget for SftpBackupTarget {
     fn delete_segment(&self, label: &str) -> BridgeResult<()> {
         let path = self.remote_path(label);
         self.with_sftp(|sftp| sftp.remove_file(&path).map_err(|e| BridgeError::OffsiteBackupFailed(format!("SFTP削除失敗: {e}"))))
+    }
+}
+
+#[cfg(test)]
+mod host_key_tests {
+    use super::*;
+    use rstd_ssh::client::Handler as _;
+
+    fn handler(path: std::path::PathBuf) -> SftpHostKeyHandler {
+        SftpHostKeyHandler { host_key: "backup.example:22".into(), known_hosts_path: path }
+    }
+
+    /// 初回は記録して受け入れ、同じ鍵は受け入れ、違う鍵は拒否する。
+    #[test]
+    fn tofu_records_then_refuses_a_different_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kh");
+        let ka = rstd_ssh::PrivateKey::generate_ed25519();
+        let a = ka.public_key();
+        let kb = rstd_ssh::PrivateKey::generate_ed25519();
+        let b = kb.public_key();
+        assert!(handler(path.clone()).check_server_key(&a).unwrap());
+        assert!(std::fs::read_to_string(&path).unwrap().contains(&a.to_openssh()));
+        assert!(handler(path.clone()).check_server_key(&a).unwrap());
+        assert!(!handler(path).check_server_key(&b).unwrap(), "a changed host key must be refused");
+    }
+
+    /// 記録できない場所なら、検証が働かないので接続を拒否する。
+    #[test]
+    fn unwritable_known_hosts_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, b"x").unwrap();
+        let ka = rstd_ssh::PrivateKey::generate_ed25519();
+        let a = ka.public_key();
+        assert!(!handler(file.join("kh")).check_server_key(&a).unwrap());
+    }
+
+    /// 設定が無いときは既定の場所を使う(全部受け入れはしない)。
+    #[test]
+    fn default_path_is_used_when_unset() {
+        assert_eq!(default_known_hosts_path().file_name().unwrap(), "sftp_known_hosts");
     }
 }

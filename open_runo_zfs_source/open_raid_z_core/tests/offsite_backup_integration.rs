@@ -488,13 +488,15 @@ fn sftp_backup_target_full_roundtrip_via_inprocess_russh_server() {
     std::thread::sleep(std::time::Duration::from_millis(100));
 
     std::env::set_var("TEST_RAIDZ_SFTP_PASSWORD", "unit-test-password");
+    let kh_dir = tempfile::tempdir().unwrap();
     let target = SftpBackupTarget::new(SftpBackupTargetConfig {
         host: "127.0.0.1".to_string(),
         port,
         username: "raidz".to_string(),
         password_env: Some("TEST_RAIDZ_SFTP_PASSWORD".to_string()),
         remote_backup_dir: "backup".to_string(),
-        known_hosts_path: None,
+        // 未設定でも全部受け入れはしない(既定の場所に TOFU で記録する)ので、試験では一時ファイルを指定する。
+        known_hosts_path: Some(kh_dir.path().join("known_hosts.txt")),
     });
 
     target.ensure_ready().unwrap();
