@@ -20,7 +20,7 @@
 //! `/`と`/demo`はどちらも同じ静的ページを返す。
 //!
 //! **2026-11-08(REST全廃)**: `GET /api/status`・`POST /api/create`は Connect の単純呼び出し
-//! `POST /open_raid_z.admin.v1.Admin/Status`・`/CreatePool`(JSON本文、`X-Admin-Token`)へ移した。
+//! `POST /open_raid_z.Admin/Status`・`/CreatePool`(JSON本文、`X-Admin-Token`)へ移した。
 //! 旧経路は削除済み。`/healthz`(生存確認)は例外として残す。
 //!
 //! **2026-08-01追記(実バグ修正)**: 上記の「絶対パス`/api/...`でfetchする
@@ -133,7 +133,7 @@ async function refreshStatus() {{
   const el = document.getElementById('status');
   el.textContent = '取得中...';
   try {{
-    const res = await fetch(BASE_PATH + '/open_raid_z.admin.v1.Admin/Status', {{
+    const res = await fetch(BASE_PATH + '/open_raid_z.Admin/Status', {{
       method: 'POST',
       headers: {{ 'Content-Type': 'application/json' }},
       body: '{{}}'
@@ -151,7 +151,7 @@ document.getElementById('create').addEventListener('click', async () => {{
   const el = document.getElementById('create-result');
   el.textContent = '実行中...';
   try {{
-    const res = await fetch(BASE_PATH + '/open_raid_z.admin.v1.Admin/CreatePool', {{
+    const res = await fetch(BASE_PATH + '/open_raid_z.Admin/CreatePool', {{
       method: 'POST',
       headers: {{ 'Content-Type': 'application/json', 'X-Admin-Token': token }},
       body: JSON.stringify({{ dataset }})
@@ -199,7 +199,7 @@ struct CreateResponse {
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 struct StatusRequest {}
 
-/// `POST /open_raid_z.admin.v1.Admin/Status`(Connect)。`orzctl status`のJSONをそのまま返す。
+/// `POST /open_raid_z.Admin/Status`(Connect)。`orzctl status`のJSONをそのまま返す。
 /// 旧`GET /api/status`の置き換え(2026-11-08、REST全廃)。
 async fn pool_status(_body: StatusRequest, ctx: Ctx) -> ApiResult<serde_json::Value> {
     let config = ctx.state::<Arc<Config>>()?.clone();
@@ -213,7 +213,7 @@ async fn pool_status(_body: StatusRequest, ctx: Ctx) -> ApiResult<serde_json::Va
     }
 }
 
-/// `POST /open_raid_z.admin.v1.Admin/CreatePool`(Connect)。旧`POST /api/create`の置き換え。型駆動ハンドラ(本文=`CreateRequest`、成功=`CreateResponse`)。
+/// `POST /open_raid_z.Admin/CreatePool`(Connect)。旧`POST /api/create`の置き換え。型駆動ハンドラ(本文=`CreateRequest`、成功=`CreateResponse`)。
 /// 失敗時の本文は従来どおり(`{"ok":false,"error":..}` / `{"error":..}`)。
 async fn create_pool(body: CreateRequest, ctx: Ctx) -> ApiResult<CreateResponse> {
     let config = ctx.state::<Arc<Config>>()?.clone();
@@ -272,12 +272,12 @@ fn main() {
                         .data(Arc::clone(&config))
             .api(api::plain(Op::get("/healthz").summary("プロセス生存確認").public(), |_ctx| async move { Ok(OkResponse { ok: true }) }))
             .api(
-                api::json(Op::post("/open_raid_z.admin.v1.Admin/Status").summary("orzctl status の結果(JSON)").public(), pool_status)
+                api::json(Op::post("/open_raid_z.Admin/Status").summary("orzctl status の結果(JSON)").public(), pool_status)
                     .error(502, "orzctlが失敗")
                     .error(500, "orzctlを実行できない"),
             )
             .api(
-                api::json(Op::post("/open_raid_z.admin.v1.Admin/CreatePool").summary("プールを作成(管理者トークン必須)").public(), create_pool)
+                api::json(Op::post("/open_raid_z.Admin/CreatePool").summary("プールを作成(管理者トークン必須)").public(), create_pool)
                     .error(401, "管理者トークンが無い/違う")
                     .error(403, "read-onlyデモ")
                     .error(503, "管理者トークン未設定")
