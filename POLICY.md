@@ -19,3 +19,11 @@
 ## 2026-12-11 試験の修正 / Test fix
 **日本語**: rand を rstd-rand に置き換えた変更(2eb1105)のあと、SFTP 結合試験の偽サーバー(試験専用の russh)がホスト鍵を作れずコンパイルできなくなっていた(rstd-rand は rand_core の `CryptoRng` を実装しない)。鍵は rstd-ssh で作って OpenSSH 形式で読み込むように直した。rstd-ssh は b19cbce 以降(ハッシュ化 known_hosts・3DES/AES-192/scrypt の鍵)を使う(Cargo.lock は管理していないので、新しいビルドは自動で最新になる)。実測: `cargo test --features offsite_backup`(-j1)で全件成功。
 **English**: After rand was swapped for rstd-rand (2eb1105), the SFTP integration test's fake server (test-only russh) could not create its host key and stopped compiling (rstd-rand does not implement rand_core's `CryptoRng`). The key is now made with rstd-ssh and loaded in OpenSSH format. rstd-ssh b19cbce or later is used (hashed known_hosts, 3DES/AES-192/scrypt keys; Cargo.lock is not tracked, so fresh builds pick up the latest). Measured: `cargo test --features offsite_backup` (-j1) passes everything.
+
+## VersionLessAPI / Versionless API contract
+
+### 日本語
+このリポジトリの新しい通信契約に URL や操作名の版番号を追加しません。後方互換な追加を優先し、削除候補は非推奨化して利用状況を確認します。既存の版付き経路・識別子は現在の利用者を壊さず、互換名や移行アダプターを通じて段階的に整理します。ライブラリの SemVer は配布物の互換性を表し、通信契約を版別に分ける理由にはしません。REST は導入せず、対象に応じて許可済み GraphQL 操作、ConnectRPC/gRPC、またはライブラリの型付き API を使います。
+
+### English
+Do not add version numbers to new routes or operation names in this repository. Prefer backward-compatible additions and deprecate removal candidates while collecting usage data. Keep existing versioned routes and identifiers working for current consumers; migrate them gradually through compatibility names or adapters. Library SemVer describes package compatibility and does not justify versioning the wire contract. Do not introduce REST; use trusted GraphQL operations, ConnectRPC/gRPC, or typed library APIs as appropriate.

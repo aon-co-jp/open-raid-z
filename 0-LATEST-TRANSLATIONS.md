@@ -36,7 +36,7 @@ Japanese and English are always the newest. Other languages are not translated e
 ## POLICY.md
 
 - 日本語 / ja: 2026-12-11 (latest)
-- English / en: not yet / まだ
+- English / en: 2026-12-11
 - 简体中文 / zh-Hans: not yet / まだ
 - 繁體中文 / zh-Hant: not yet / まだ
 - 한국어 / ko: not yet / まだ
@@ -51,7 +51,7 @@ Japanese and English are always the newest. Other languages are not translated e
 ## PORTING.md
 
 - 日本語 / ja: 2026-12-12 (latest)
-- English / en: not yet / まだ
+- English / en: 2026-12-12
 - 简体中文 / zh-Hans: not yet / まだ
 - 繁體中文 / zh-Hant: not yet / まだ
 - 한국어 / ko: not yet / まだ
@@ -109,6 +109,21 @@ Japanese and English are always the newest. Other languages are not translated e
 - فارسی / fa: not yet / まだ
 
 ## README-Japan.md
+
+- 日本語 / ja: 2026-11-17 (latest)
+- English / en: not yet / まだ
+- 简体中文 / zh-Hans: not yet / まだ
+- 繁體中文 / zh-Hant: not yet / まだ
+- 한국어 / ko: not yet / まだ
+- Deutsch / de: not yet / まだ
+- Français / fr: not yet / まだ
+- Español / es: not yet / まだ
+- Português / pt: not yet / まだ
+- Русский / ru: not yet / まだ
+- العربية / ar: not yet / まだ
+- فارسی / fa: not yet / まだ
+
+## README.japan.md
 
 - 日本語 / ja: 2026-11-17 (latest)
 - English / en: not yet / まだ

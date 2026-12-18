@@ -574,3 +574,17 @@ GitHub上の実装状況調査)して裏付けを取ってから技術選定を�
 ## 2026-12-12 open-raid-z 管理API: 本番入れ替え完了 / production swap done
 **日本語**: `e39b53c` を WSL `Ubuntu-24.04`+`check-glibc.sh`(OK)でビルドし、VPS の `open-raid-z-web` をバックアップ(`web/target/release/open-raid-z-web.before-v1del-20261212`)付きで入れ替え。実測: 公開URL経由で新 `open_raid_z.Admin/Status` 200・旧 `.admin.v1.` 404・画面 200・エラーログ0。注意: 確認中に systemd の設定表示で管理トークンが画面に出たため、所有者はトークンの再発行を推奨。
 **English**: Built `e39b53c` in WSL `Ubuntu-24.04` with `check-glibc.sh` (OK) and swapped `open-raid-z-web` on the VPS with a backup (`web/target/release/open-raid-z-web.before-v1del-20261212`). Measured through the public URL: new `open_raid_z.Admin/Status` 200, old `.admin.v1.` 404, page 200, no error logs. Note: the admin token was shown on screen while printing the systemd unit; the owner should rotate it.
+
+## VersionLessAPI migration / 移行手順
+
+### 日本語
+1. 変更対象と現行利用者を調査し、追加項目の互換性を検査します。
+2. 任意フィールド・別名・新しい操作を先に追加し、既存の呼び出しを保ちます。
+3. テストとスキーマ互換性検査を実施し、非推奨項目の利用状況を計測します。
+4. 利用ゼロと移行手順を確認した後に限り、削除を別変更として提案します。
+
+### English
+1. Identify affected contracts and consumers, then check compatibility for proposed additions.
+2. Add optional fields, aliases or operations first while preserving existing callers.
+3. Run tests and schema compatibility checks, and measure use of deprecated contracts.
+4. Propose removal separately, only after confirming zero usage and a documented migration path.
