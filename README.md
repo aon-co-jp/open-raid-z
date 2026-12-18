@@ -368,3 +368,7 @@ MPL-2.0(`open_raid_z_core`/`zfs_accel_hlsl`/`open_runo_installer_core`の
 ## 2026-12-12 open-raid-z 管理API: 本番入れ替え完了 / production swap done
 **日本語**: `e39b53c` を WSL `Ubuntu-24.04`+`check-glibc.sh`(OK)でビルドし、VPS の `open-raid-z-web` をバックアップ(`web/target/release/open-raid-z-web.before-v1del-20261212`)付きで入れ替え。実測: 公開URL経由で新 `open_raid_z.Admin/Status` 200・旧 `.admin.v1.` 404・画面 200・エラーログ0。注意: 確認中に systemd の設定表示で管理トークンが画面に出たため、所有者はトークンの再発行を推奨。
 **English**: Built `e39b53c` in WSL `Ubuntu-24.04` with `check-glibc.sh` (OK) and swapped `open-raid-z-web` on the VPS with a backup (`web/target/release/open-raid-z-web.before-v1del-20261212`). Measured through the public URL: new `open_raid_z.Admin/Status` 200, old `.admin.v1.` 404, page 200, no error logs. Note: the admin token was shown on screen while printing the systemd unit; the owner should rotate it.
+
+## Versionless API policy
+
+Evolve each public API surface compatibly without adding versioned routes such as /v1. Add optional fields and operations, keep existing fields and behavior, and deprecate before removal. Remove a deprecated contract only after usage data confirms it is unused and a migration path is documented. Keep package release versions separate from wire-contract versions. Preserve existing versioned identifiers as compatibility aliases during staged migrations. Use trusted GraphQL operations through open-cosmo or generated ConnectRPC/gRPC where this repository participates in service communication. Do not introduce REST handlers or clients. See POLICY.md and PORTING.md.
